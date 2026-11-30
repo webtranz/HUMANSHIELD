@@ -8,15 +8,30 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 import psycopg
 from psycopg.rows import dict_row
+from contextlib import asynccontextmanager
+from bootstrap import initialize
+from security import token_hash
+from users import router_for
 
-app = FastAPI(title='HumanShield AI', version='0.1.0', description='Internal awareness API foundation. No outbound mail connector is enabled.')
+@asynccontextmanager
+async def lifespan(app):
+    initialize()
+    yield
+
+app = FastAPI(title='HumanShield AI', version='0.2.0', lifespan=lifespan, description='User management and internal awareness API. No outbound mail connector is enabled.')
 bearer = HTTPBearer(auto_error=False)
 
 def db():
-    with psycopg.connect(os.environ['DATABASE_URL'], row_factory=dict_row) as conn:
+    if not os.getenv('DATABASE_URL'): raise HTTPException(503,'Database is not configured')
+    with psycopg.connect(os.environ['DATABASE_URL'], row_factory=dict_row, connect_timeout=10) as conn:
         yield conn
 
-def identity(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+def identity(credentials: HTTPAuthorizationCredentials = Depends(bearer), conn=Depends(db)):
+    if credentials and credentials.credentials.startswith('hs_'):
+        row=conn.execute('''SELECT u.subject FROM auth_sessions s JOIN app_users u ON u.id=s.user_id
+          WHERE s.token_hash=%s AND s.expires_at>now() AND u.active''',(token_hash(credentials.credentials),)).fetchone()
+        if not row: raise HTTPException(401,'Session expired or revoked. Sign in again.')
+        return row['subject']
     tenant, audience = os.getenv('ENTRA_TENANT_ID'), os.getenv('ENTRA_AUDIENCE')
     if not tenant or not audience:
         raise HTTPException(503, 'Entra authentication is not configured')
@@ -42,7 +57,9 @@ def permitted(permission):
     def dependency(subject=Depends(identity), conn=Depends(db)):
         row = conn.execute('''SELECT u.id FROM app_users u JOIN user_roles ur ON ur.user_id=u.id
           JOIN role_permissions rp ON rp.role_id=ur.role_id JOIN permissions p ON p.id=rp.permission_id
-          WHERE u.subject=%s AND u.active AND p.code=%s LIMIT 1''',(subject, permission)).fetchone()
+          WHERE u.subject=%s AND u.active AND p.code=%s
+          AND NOT EXISTS(SELECT 1 FROM user_passwords pw WHERE pw.user_id=u.id AND pw.must_change_password)
+          LIMIT 1''',(subject, permission)).fetchone()
         if not row:
             raise HTTPException(403, 'Insufficient permission')
         return row['id']
@@ -51,9 +68,11 @@ def permitted(permission):
 def audit(conn, actor, action, entity_type, entity_id):
     conn.execute('INSERT INTO audit_logs(actor_id,action,entity_type,entity_id) VALUES(%s,%s,%s,%s)',(actor,action,entity_type,entity_id))
 
+app.include_router(router_for(db,identity,permitted,bearer,audit))
+
 @app.get('/health')
 def health():
-    return {'status':'ok','email_delivery':'disabled','authentication_configured':bool(os.getenv('ENTRA_TENANT_ID') and os.getenv('ENTRA_AUDIENCE'))}
+    return {'status':'ok','email_delivery':'disabled','local_authentication':True,'entra_configured':bool(os.getenv('ENTRA_TENANT_ID') and os.getenv('ENTRA_AUDIENCE'))}
 
 @app.get('/api/employees')
 def list_employees(department_id: UUID | None = None, actor=Depends(permitted('employees:read')), conn=Depends(db)):
@@ -85,7 +104,7 @@ def create_campaign(body: CampaignInput, actor=Depends(permitted('campaigns:writ
         raise HTTPException(422,'Unknown template or department')
 
 @app.get('/api/campaigns')
-def campaigns(actor=Depends(permitted('reports:read')),conn=Depends(db)):
+def campaigns(actor=Depends(permitted('campaigns:read')),conn=Depends(db)):
     return conn.execute('SELECT * FROM campaign_metrics ORDER BY name LIMIT 500').fetchall()
 
 @app.post('/api/campaigns/{campaign_id}/activate')

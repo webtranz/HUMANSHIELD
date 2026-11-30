@@ -19,6 +19,11 @@ services:
       DATABASE_URL: postgresql://humanshield:${POSTGRES_PASSWORD}@database:5432/humanshield
       ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
       ENTRA_AUDIENCE: ${ENTRA_AUDIENCE:-}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      SCHEMA_DIR: /database
+    volumes:
+      - ./database:/database:ro
     depends_on:
       database:
         condition: service_healthy

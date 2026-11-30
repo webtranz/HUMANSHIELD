@@ -1,5 +1,13 @@
 # Verification record — 30 November 2026
 
+## User-management update
+
+- Eleven Python tests passed: salted password hashing, token generation, input validation, expired/revoked session rejection, permission gating, unauthenticated API rejection, fail-closed database configuration, and bootstrap preservation of existing accounts.
+- Seven JavaScript/database tests passed; the PostgreSQL test now also applies the user-management migration twice, verifies role permissions, rejects duplicate case-insensitive account emails and checks session expiry filtering.
+- React/Vite production build passed with the login and user-management modules.
+- Local browser QA for this update was blocked by a stale preview tab and a webview attachment timeout. Real first-login and user administration workflows still require live acceptance testing after initial account provisioning.
+- These checks do not prove a requested administrator account has been created. Creation requires the private runtime bootstrap password and a successful server startup.
+
 ## Passed
 
 - Production React/Vite build.

@@ -18,6 +18,8 @@ Paste these into the Application's Environment settings. Replace placeholders lo
 DATABASE_URL=postgresql://humanshield:<DATABASE_PASSWORD>@<DOKPLOY_INTERNAL_DATABASE_HOST>:5432/humanshield
 ENTRA_TENANT_ID=
 ENTRA_AUDIENCE=
+BOOTSTRAP_ADMIN_EMAIL=admin@humanai.com
+BOOTSTRAP_ADMIN_PASSWORD=<enter the initial password privately>
 ```
 
 Use the actual internal connection URL shown by the existing Dokploy PostgreSQL service. Preserve the database user, password, host and database name. Percent-encode special characters in the username/password portion of a URL. The app and database must share the appropriate internal Dokploy network. Do not change the database password environment variable as a way to alter an already-initialized PostgreSQL user's password: use the database's supported credential management procedure.
@@ -28,7 +30,7 @@ There is no `VITE_DATABASE_URL`, `NEXT_PUBLIC_DATABASE_URL`, `PORT=3000`, or pub
 
 ## Existing database initialization
 
-Setting `DATABASE_URL` does not create tables. Apply `database/001_schema.sql` once to a new, empty `humanshield` database using a trusted database administration connection. The script is transactional but not idempotent: it will fail if its tables already exist. For an existing schema, inspect it and use a reviewed migration; do not drop tables or reinitialize the database to fix a gateway error. Separate the migration owner from the production runtime database role.
+Version 0.2 initializes a fresh database at API startup and applies the additive user-management migration once to an existing core schema. It does not drop existing tables or reset existing passwords. See [user management](USER_MANAGEMENT.md) for initial administrator provisioning. Separate the migration owner from the production runtime database role before production hardening.
 
 ## Verification and failure diagnosis
 
@@ -43,7 +45,7 @@ python -c "import os,psycopg; c=psycopg.connect(os.environ['DATABASE_URL'],conne
 
 Do not paste connection errors containing passwords into public issues. Check the runtime logs for `api` and `web` startup messages. If nginx logs `host not found in upstream "api"`, the old multi-service Dockerfile is still being used. If both processes are healthy but the domain gives 502, verify the domain targets port 80 and the application is attached to Dokploy's routing network. Do not point the web domain to PostgreSQL port 5432.
 
-The database does not automatically replace the demo's browser storage. The frontend remains a demo until its API/authentication integration is implemented; this change fixes deployment topology, not that separate application-development gap.
+Login and user management use the real API/database. The campaign, training and employee sample screens still use browser-local synthetic data; connecting the database does not convert those workflows into live integrations.
 
 ## Validation scope
 

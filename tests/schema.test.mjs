@@ -31,5 +31,17 @@ test('PostgreSQL schema enforces relations, deduplication, aggregates and immuta
   await assert.rejects(()=>db.query("UPDATE audit_logs SET action='tampered'"));
   const tables=await db.query("SELECT tablename FROM pg_tables WHERE schemaname='public'");
   assert.equal(tables.rows.length,28);
+  await db.exec(await readFile(new URL('../database/002_user_management.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../database/002_user_management.sql',import.meta.url),'utf8'));
+  const adminPerms=(await db.query("SELECT p.code FROM roles r JOIN role_permissions rp ON rp.role_id=r.id JOIN permissions p ON p.id=rp.permission_id WHERE r.code='administrator'")).rows.map(r=>r.code);
+  assert.ok(adminPerms.includes('users:manage'));
+  const employeePerms=(await db.query("SELECT p.code FROM roles r JOIN role_permissions rp ON rp.role_id=r.id JOIN permissions p ON p.id=rp.permission_id WHERE r.code='employee'")).rows.map(r=>r.code);
+  assert.deepEqual(employeePerms,['training:self']);
+  await db.query("UPDATE app_users SET email='admin@example.com' WHERE id=$1",[u.id]);
+  await assert.rejects(()=>db.query("INSERT INTO app_users(subject,email) VALUES('other','ADMIN@example.com')"));
+  await db.query("INSERT INTO auth_sessions(token_hash,user_id,expires_at) VALUES('hashed-test-token',$1,now()+interval '1 hour')",[u.id]);
+  assert.equal((await db.query("SELECT user_id FROM auth_sessions WHERE token_hash='hashed-test-token' AND expires_at>now()")).rows.length,1);
+  await db.query("UPDATE auth_sessions SET expires_at=now()-interval '1 second'");
+  assert.equal((await db.query("SELECT user_id FROM auth_sessions WHERE expires_at>now()")).rows.length,0);
  } finally {await db.close()}
 });

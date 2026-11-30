@@ -15,7 +15,9 @@ RUN apt-get update \
 WORKDIR /app
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
-COPY backend/app.py ./app.py
+COPY backend/*.py ./
+COPY database /database
+ENV SCHEMA_DIR=/database
 COPY --from=frontend /build/dist /usr/share/nginx/html
 COPY deploy/nginx.dokploy.conf /etc/nginx/sites-available/default
 COPY deploy/supervisord.conf /etc/supervisor/conf.d/humanshield.conf

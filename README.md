@@ -1,6 +1,8 @@
 # HumanShield AI
 
-A React application inspired by the supplied cobalt-blue intranet screenshots, plus a normalized PostgreSQL schema and a FastAPI API foundation. This is a working interactive demonstration and an implementation starting point, **not a completed production security platform**.
+A React application inspired by the supplied cobalt-blue intranet screenshots, with a normalized PostgreSQL schema, real account management, and a FastAPI API foundation. The awareness workflows remain demonstrations; this is **not a completed production security platform**.
+
+New: email/password login and role-based user management. See [user management and administrator setup](docs/USER_MANAGEMENT.md). The frontend now requires a running API and database to sign in; local Vite forwards `/api` to port 8000.
 
 ## Run the web app
 
@@ -24,7 +26,7 @@ Open the local URL printed by Vite. `npm run build` creates `dist/`. `npm test` 
 - Integration cards explicitly show that services are not connected.
 - Browser-local persistence with a reset option. All employee data is fictional.
 
-The frontend uses `src/domain.mjs` and browser storage; it **does not call the FastAPI service**. Hosting the demo does not deploy the Python service or PostgreSQL. The profile and administrator identity displayed in the demo are illustrative, not an authentication system. Rules-based recommendations are labeled accordingly; no LLM integration is active.
+The awareness screens use `src/domain.mjs` and browser storage. Login, accounts, role assignments and account disabling use the real FastAPI/PostgreSQL service. Hosting static assets alone does not deploy that backend. Rules-based recommendations are labeled accordingly; no LLM integration is active.
 
 ## Backend foundation
 
