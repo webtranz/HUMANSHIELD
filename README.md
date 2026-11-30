@@ -34,6 +34,8 @@ Live activation deliberately returns HTTP 409 until an approval-enforcing mail d
 
 ## Docker development deployment
 
+For **Dokploy with one Application and an existing database**, use `Dockerfile.dokploy`, domain container port **80**, and the runtime environment described in [the Dokploy deployment guide](docs/DOKPLOY.md). The default Dockerfile below expects the separate API service provided by Compose.
+
 Install Docker, copy `.env.example` to `.env`, and set a URL-safe random database password, Entra tenant UUID and API audience. Do not commit `.env`.
 
 ```powershell
