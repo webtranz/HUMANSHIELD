@@ -12,7 +12,7 @@ ROLE_CODES = {'administrator','campaign_manager','analyst','training_manager','e
 DUMMY_HASH = hash_password('not-a-user-password')
 
 def public_user(conn, user_id):
-    row=conn.execute('SELECT id,email,display_name,active,created_at FROM app_users WHERE id=%s',(user_id,)).fetchone()
+    row=conn.execute('SELECT id,email,display_name,active,created_at,deleted_at FROM app_users WHERE id=%s',(user_id,)).fetchone()
     if not row: raise HTTPException(404,'User not found')
     row['roles']=[r['code'] for r in conn.execute('SELECT r.code FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=%s ORDER BY r.code',(user_id,)).fetchall()]
     row['permissions']=[r['code'] for r in conn.execute('''SELECT DISTINCT p.code FROM permissions p JOIN role_permissions rp ON rp.permission_id=p.id
@@ -49,11 +49,20 @@ class UserInput(BaseModel):
         return sorted(set(value))
 
 class UserUpdate(BaseModel):
+    email: str | None = Field(default=None,min_length=3,max_length=254)
     display_name: str = Field(min_length=1,max_length=120)
     roles: list[str] = Field(min_length=1,max_length=5)
     active: bool
     _name = field_validator('display_name')(UserInput.name_valid.__func__)
     _roles = field_validator('roles')(UserInput.roles_valid.__func__)
+    @field_validator('email')
+    @classmethod
+    def email_valid(cls,value):
+        return UserInput.email_valid(value) if value is not None else None
+
+class ProfileUpdate(BaseModel):
+    display_name: str = Field(min_length=1,max_length=120)
+    _name = field_validator('display_name')(UserInput.name_valid.__func__)
 
 class PasswordChange(BaseModel):
     current_password: str = Field(min_length=1,max_length=128)
@@ -117,6 +126,37 @@ def router_for(db, identity, permitted, bearer, audit):
         audit(conn,actor,'users.read','app_user',None)
         return [public_user(conn,r['id']) for r in conn.execute('SELECT id FROM app_users ORDER BY created_at DESC LIMIT 500').fetchall()]
 
+    @router.patch('/auth/profile')
+    def profile(body:ProfileUpdate,actor=Depends(current_user),conn=Depends(db)):
+        conn.execute('UPDATE app_users SET display_name=%s WHERE id=%s',(body.display_name,actor))
+        audit(conn,actor,'user.profile_updated','app_user',actor)
+        return public_user(conn,actor)
+
+    @router.post('/users/{user_id}/revoke-sessions',status_code=204)
+    def revoke_sessions(user_id:UUID,actor=Depends(permitted('users:manage')),conn=Depends(db)):
+        public_user(conn,user_id)
+        conn.execute('DELETE FROM auth_sessions WHERE user_id=%s',(user_id,))
+        audit(conn,actor,'user.sessions_revoked','app_user',user_id)
+
+    @router.delete('/users/{user_id}',status_code=204)
+    def delete_user(user_id:UUID,actor=Depends(permitted('users:manage')),conn=Depends(db)):
+        conn.execute('SELECT pg_advisory_xact_lock(72026002)')
+        previous=public_user(conn,user_id)
+        if user_id==actor: raise HTTPException(409,'You cannot delete your own account')
+        if previous['active'] and 'administrator' in previous['roles']:
+            count=conn.execute("SELECT count(*) AS n FROM app_users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.active AND r.code='administrator'").fetchone()['n']
+            if count<=1: raise HTTPException(409,'At least one active administrator is required')
+        conn.execute('UPDATE app_users SET active=false,deleted_at=now() WHERE id=%s',(user_id,))
+        conn.execute('DELETE FROM auth_sessions WHERE user_id=%s',(user_id,))
+        audit(conn,actor,'user.deleted','app_user',user_id)
+
+    @router.post('/users/{user_id}/restore')
+    def restore_user(user_id:UUID,actor=Depends(permitted('users:manage')),conn=Depends(db)):
+        public_user(conn,user_id)
+        conn.execute('UPDATE app_users SET deleted_at=NULL WHERE id=%s',(user_id,))
+        audit(conn,actor,'user.restored','app_user',user_id)
+        return public_user(conn,user_id)
+
     @router.get('/roles')
     def roles(actor=Depends(permitted('users:manage')),conn=Depends(db)):
         return conn.execute('''SELECT r.code,array_agg(p.code ORDER BY p.code) FILTER(WHERE p.code IS NOT NULL) AS permissions
@@ -137,6 +177,12 @@ def router_for(db, identity, permitted, bearer, audit):
     def update_user(user_id:UUID,body:UserUpdate,actor=Depends(permitted('users:manage')),conn=Depends(db)):
         conn.execute('SELECT pg_advisory_xact_lock(72026002)')
         previous=public_user(conn,user_id)
+        if previous['deleted_at']: raise HTTPException(409,'Restore this user before editing')
+        if body.email and body.email!=previous['email']:
+            if previous['auth_method']!='password': raise HTTPException(409,'Directory email must be changed in Microsoft Entra ID')
+            try:
+                conn.execute('UPDATE app_users SET email=%s WHERE id=%s',(body.email,user_id))
+            except psycopg.errors.UniqueViolation: raise HTTPException(409,'An account with this email already exists')
         if user_id==actor and (not body.active or 'administrator' not in body.roles):
             raise HTTPException(409,'You cannot disable your own account or remove your own administrator access')
         if 'administrator' in previous['roles'] and previous['active'] and (not body.active or 'administrator' not in body.roles):

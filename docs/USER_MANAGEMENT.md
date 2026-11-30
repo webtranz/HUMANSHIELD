@@ -43,3 +43,11 @@ Creation, access changes, login/logout, password changes and user-directory read
 Use HTTPS before entering production account credentials. The current sslip.io HTTP deployment does not encrypt login traffic. This release does not claim MFA for local password accounts or replace organizational identity policy.
 
 Checks: `npm test`, `npm run build`, and `python -m pytest backend` (with backend dependencies installed). Live account provisioning requires the initial password to be supplied privately in the deployment environment.
+# Account lifecycle update
+
+Administrators can edit names, local-account email addresses, roles and active status; delete and restore accounts; revoke sessions; and read the latest 200 immutable audit records. Delete is a reversible soft deletion: it disables access and retains audit references. Restore leaves the account disabled until an administrator reviews its roles and enables it. Deleted email addresses remain reserved. Self-deletion and removal of the final active administrator are blocked. Entra email changes remain directory-managed.
+
+Every role has My account for its own display name and password. Password changes require the current password, at least 12 characters, and revoke all sessions. Only administrators can manage another user's access. Campaign managers retain campaign authoring and audience access; analysts have report/export and campaign read access; training managers manage assignments; employees access learning. Campaign/training/report screens still use the explicitly labeled demo dataset, while account management and the new Audit log page use PostgreSQL.
+
+Migration `003_account_lifecycle.sql` runs automatically at API startup. Validation: 20 Python tests, 7 JavaScript/database tests, and the Vite production build passed.
+

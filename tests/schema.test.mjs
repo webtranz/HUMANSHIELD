@@ -33,6 +33,12 @@ test('PostgreSQL schema enforces relations, deduplication, aggregates and immuta
   assert.equal(tables.rows.length,28);
   await db.exec(await readFile(new URL('../database/002_user_management.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../database/002_user_management.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../database/003_account_lifecycle.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../database/003_account_lifecycle.sql',import.meta.url),'utf8'));
+  await assert.rejects(()=>db.query('UPDATE app_users SET deleted_at=now() WHERE id=$1',[u.id]));
+  await db.query('UPDATE app_users SET active=false,deleted_at=now() WHERE id=$1',[u.id]);
+  await db.query('UPDATE app_users SET deleted_at=NULL WHERE id=$1',[u.id]);
+  assert.equal((await one('SELECT active FROM app_users WHERE id=$1',[u.id])).active,false);
   const adminPerms=(await db.query("SELECT p.code FROM roles r JOIN role_permissions rp ON rp.role_id=r.id JOIN permissions p ON p.id=rp.permission_id WHERE r.code='administrator'")).rows.map(r=>r.code);
   assert.ok(adminPerms.includes('users:manage'));
   const employeePerms=(await db.query("SELECT p.code FROM roles r JOIN role_permissions rp ON rp.role_id=r.id JOIN permissions p ON p.id=rp.permission_id WHERE r.code='employee'")).rows.map(r=>r.code);

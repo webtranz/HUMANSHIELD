@@ -17,6 +17,9 @@ def initialize():
         if not conn.execute("SELECT 1 FROM schema_migrations WHERE version='002_user_management'").fetchone():
             conn.execute((schema_dir / '002_user_management.sql').read_text(encoding='utf-8'))
             conn.execute("INSERT INTO schema_migrations(version) VALUES('002_user_management')")
+        if not conn.execute("SELECT 1 FROM schema_migrations WHERE version='003_account_lifecycle'").fetchone():
+            conn.execute((schema_dir / '003_account_lifecycle.sql').read_text(encoding='utf-8'))
+            conn.execute("INSERT INTO schema_migrations(version) VALUES('003_account_lifecycle')")
         email = os.getenv('BOOTSTRAP_ADMIN_EMAIL', '').strip().lower()
         password = os.getenv('BOOTSTRAP_ADMIN_PASSWORD', '')
         if not email or not password:
